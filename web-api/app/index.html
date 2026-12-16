@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>出勤簿入力</title>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<style>
+  body{font-family:sans-serif;margin:0;background:#f6f3ec;color:#333}
+  main{max-width:560px;margin:0 auto;padding:16px}
+  h1{font-size:20px}
+  .card{background:#fff;border-radius:12px;padding:16px;margin:12px 0;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+  label{display:block;font-size:13px;margin:10px 0 4px;color:#666}
+  input,select,textarea{width:100%;box-sizing:border-box;padding:10px;border:1px solid #ccc;border-radius:8px;font-size:16px}
+  .row{display:flex;gap:8px}.row>div{flex:1}
+  button{background:#5b7a52;color:#fff;border:0;border-radius:8px;padding:12px 20px;font-size:16px;width:100%;margin-top:14px}
+  button:disabled{background:#aaa}
+  #status{margin-top:10px;font-size:14px;white-space:pre-wrap}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  td,th{border-bottom:1px solid #eee;padding:6px 4px;text-align:left}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<main>
+  <h1>出勤簿入力</h1>
+  <div class="card" id="loginCard">
+    <p>Googleアカウントでログインしてください。</p>
+    <div id="g_id_onload"
+         data-client_id="494513379677-qb34ugohm207455labp1a6903qls3dk8.apps.googleusercontent.com"
+         data-callback="onLogin" data-auto_prompt="false"></div>
+    <div class="g_id_signin" data-type="standard" data-size="large"></div>
+  </div>
+
+  <div class="card hidden" id="formCard">
+    <div id="who"></div>
+    <label>日付</label><input type="date" id="date">
+    <label>勤怠区分</label>
+    <select id="category">
+      <option value="">通常勤務</option>
+      <option>年次有給休暇</option><option>部分年次有給休暇</option>
+      <option>勤務免除</option><option>欠勤（事前連絡）</option>
+    </select>
+    <div class="row">
+      <div><label>作業開始時刻</label><input type="time" id="startTime" value="09:00"></div>
+      <div><label>作業終了時刻</label><input type="time" id="endTime" value="18:00"></div>
+      <div><label>休憩時間</label><input type="time" id="breakTime" value="01:00"></div>
+    </div>
+    <label>勤務場所</label><input id="workplace" value="現場（豊洲）">
+    <div class="row">
+      <div><label>経費（円）</label><input type="number" id="expense" inputmode="numeric"></div>
+      <div><label>定期券期間内</label>
+        <select id="commuterPass"><option value="true" selected>はい</option><option value="false">いいえ</option></select></div>
+    </div>
+    <label>備考</label><textarea id="note" rows="2"></textarea>
+    <button id="saveBtn">保存する</button>
+    <button id="reflectBtn" style="background:#8a6d3b">本番の出勤簿へ反映する</button>
+    <p style="font-size:13px"><a href="/oauth-callback.php?start=1">Googleドライブ連携（初回のみ・本番反映に必要）</a></p>
+    <div id="status"></div>
+  </div>
+
+  <div class="card hidden" id="listCard">
+    <h2 style="font-size:16px;margin:0 0 8px">入力済み</h2>
+    <table><thead><tr><th>日付</th><th>開始</th><th>終了</th><th>場所</th></tr></thead>
+    <tbody id="rows"></tbody></table>
+  </div>
+</main>
+<script>
+let idToken = null;
+const $ = id => document.getElementById(id);
+$('date').value = new Date().toLocaleDateString('sv-SE');
+
+async function api(payload) {
+  const t0 = performance.now();
+  const res = await fetch('/', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({...payload, id_token: idToken})
+  });
+  const data = await res.json();
+  data._ms = Math.round(performance.now() - t0);
+  return data;
+}
+
+async function refreshList() {
+  const data = await api({action: 'list'});
+  if (!data.ok) { $('status').textContent = '一覧の取得に失敗: ' + data.error; return; }
+  $('rows').innerHTML = data.rows.slice(-14).reverse().map(r =>
+    `<tr><td>${r.date}</td><td>${r.startTime}</td><td>${r.endTime}</td><td>${r.workplace}</td></tr>`).join('');
+  $('listCard').classList.remove('hidden');
+}
+
+function onLogin(resp) {
+  idToken = resp.credential;
+  const payload = JSON.parse(atob(idToken.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));
+  $('who').textContent = payload.email + ' でログイン中';
+  $('loginCard').classList.add('hidden');
+  $('formCard').classList.remove('hidden');
+  refreshList();
+}
+
+$('saveBtn').onclick = async () => {
+  $('saveBtn').disabled = true;
+  $('status').textContent = '保存中…';
+  const entry = {
+    date: $('date').value, category: $('category').value,
+    startTime: $('startTime').value, endTime: $('endTime').value,
+    breakTime: $('breakTime').value, workplace: $('workplace').value,
+    expense: $('expense').value === '' ? null : Number($('expense').value),
+    commuterPass: $('commuterPass').value === 'true', note: $('note').value
+  };
+  try {
+    const data = await api({action: 'sync', upserts: [entry], deletes: []});
+    $('status').textContent = data.ok
+      ? `保存しました（${(data._ms/1000).toFixed(1)}秒）。本番への反映は入力ページから行ってください。`
+      : '保存に失敗: ' + data.error;
+    if (data.ok) refreshList();
+  } catch (e) {
+    $('status').textContent = '保存に失敗: ' + e.message;
+  }
+  $('saveBtn').disabled = false;
+};
+
+$('reflectBtn').onclick = async () => {
+  if (!confirm('入力済みの内容を本番の出勤簿へ反映します。よろしいですか？')) return;
+  $('reflectBtn').disabled = true;
+  $('status').textContent = '本番へ反映中…';
+  try {
+    const list = await api({action: 'list'});
+    if (!list.ok) throw new Error(list.error);
+    const data = await api({action: 'reflect', entries: list.rows});
+    $('status').textContent = data.ok
+      ? '本番へ反映しました（' + data.results.map(r => r.file).join('、') + '）。バックアップも残してあります。'
+      : '反映に失敗: ' + data.error;
+  } catch (e) {
+    $('status').textContent = '反映に失敗: ' + e.message;
+  }
+  $('reflectBtn').disabled = false;
+};
+</script>
+</body>
+</html>

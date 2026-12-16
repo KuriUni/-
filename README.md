@@ -21,6 +21,16 @@
    （実行ユーザー: 自分 / アクセスできるユーザー: 全員）
 5. 発行されたウェブアプリURLを入力ページ側に登録する
 
+## ウェブサイト版（web-api/）
+
+自前サーバー（attendance.2415.jp）に配備するPHP版です。
+
+- `web-api/index.php`: 中継API。合言葉、またはGoogleアカウント認証（IDトークン検証＋許可メール）で受け付け、Apps Scriptへ転送
+- `web-api/app/index.html`: 入力画面。Googleログイン後に入力フォームと入力済み一覧を表示
+- `web-api/oauth-callback.php`: Googleドライブ連携（初回のみ同意）。refresh tokenはサーバー側 `tokens.php` に保存
+- `web-api/reflect.php`: 本番出勤簿（xlsx）への反映。その年の「YYYY年」フォルダ内の `出勤簿_*_YYYY.xlsx` を自動で探すので、年が変わっても切り替え不要。入力セルだけ書き換え、数式・書式は保持。バックアップは1つだけを上書き
+- 設定は `web-api/config.example.php` を `config.php` にコピーして実値を入れる（コミット禁止）
+
 ## 入力用シートの列
 
 日付 / 勤怠区分 / 作業開始時刻 / 作業終了時刻 / 休憩時間 / 勤務場所 /
