@@ -50,7 +50,7 @@ if (!$authed) {
 }
 unset($body['id_token']);
 $action = (string)($body['action'] ?? '');
-if (!in_array($action, ['ping', 'sync', 'list', 'markReflected', 'reflect'], true)) {
+if (!in_array($action, ['ping', 'sync', 'list', 'markReflected', 'reflect', 'production'], true)) {
     reply(['ok' => false, 'error' => '不明な操作です。'], 400);
 }
 
@@ -62,7 +62,8 @@ if ($action === 'reflect') {
     require __DIR__ . '/reflect.php';
     try {
         $entries = $body['entries'] ?? [];
-        $results = do_reflect($config, $authEmail, $entries);
+        $header = isset($body['header']) && is_array($body['header']) ? $body['header'] : null;
+        $results = do_reflect($config, $authEmail, $entries, $header);
         // 反映待ちフラグを解除
         $dates = [];
         foreach ($results as $r) $dates = array_merge($dates, $r['dates']);
@@ -77,6 +78,23 @@ if ($action === 'reflect') {
         curl_exec($ch);
         curl_close($ch);
         reply(['ok' => true, 'results' => $results]);
+    } catch (Throwable $e) {
+        reply(['ok' => false, 'error' => $e->getMessage()], 500);
+    }
+}
+
+if ($action === 'production') {
+    // 合言葉認証（出勤簿入力ページ）でも読み出し可。所有者のドライブを読む。
+    if (!$authEmail) $authEmail = $config['allowed_emails'][0] ?? null;
+    if (!$authEmail) {
+        reply(['ok' => false, 'error' => '本番の読み出しにはGoogleアカウントでのログインが必要です。'], 401);
+    }
+    require __DIR__ . '/reflect.php';
+    try {
+        $now = new DateTime('now', new DateTimeZone('Asia/Tokyo'));
+        $year = (int)($body['year'] ?? $now->format('Y'));
+        $month = (int)($body['month'] ?? $now->format('n'));
+        reply(['ok' => true] + do_production($config, $authEmail, $year, $month));
     } catch (Throwable $e) {
         reply(['ok' => false, 'error' => $e->getMessage()], 500);
     }

@@ -4,16 +4,62 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>出勤簿入力</title>
-<script src="https://accounts.google.com/gsi/client" async defer></script>
+<script src="https://accounts.google.com/gsi/client" async defer>const HOLIDAYS_2026 = ['2026-01-01','2026-01-02','2026-01-12','2026-02-11','2026-02-23','2026-03-20','2026-04-29','2026-05-03','2026-05-04','2026-05-05','2026-05-06','2026-07-20','2026-08-11','2026-09-21','2026-09-22','2026-09-23','2026-10-12','2026-11-03','2026-11-23','2026-12-29','2026-12-30','2026-12-31'];
+$('confirmBtn').onclick = async () => {
+  $('confirmBtn').disabled = true;
+  $('status').textContent = '検証中…';
+  try {
+    const list = await api({action: 'list'});
+    if (!list.ok) throw new Error(list.error);
+    const ym = $('date').value.slice(0, 7);
+    const [yy, mm] = ym.split('-').map(Number);
+    const rows = list.rows.filter(r => r.date.startsWith(ym));
+    const byDate = Object.fromEntries(rows.map(r => [r.date, r]));
+    const missing = [], exceptions = [];
+    for (let d = 1; d <= new Date(yy, mm, 0).getDate(); d++) {
+      const date = `${ym}-${String(d).padStart(2, '0')}`;
+      const w = new Date(yy, mm - 1, d).getDay();
+      if (w === 0 || w === 6 || HOLIDAYS_2026.includes(date)) continue;
+      const r = byDate[date];
+      if (!r) missing.push(date);
+      else if (r.category) exceptions.push(`${date} ${r.category}`);
+      else if (!r.startTime || !r.endTime) missing.push(date + '（時刻なし）');
+    }
+    if (missing.length) {
+      $('status').textContent = '入力忘れがあります。確定しませんでした：\n' + missing.join('\n');
+      return;
+    }
+    if (exceptions.length &&
+        !confirm('勤怠区分の入力がある日があります。内容を確認してください：\n' + exceptions.join('\n') + '\n\n問題なければ確定します。')) {
+      $('status').textContent = '確定を中止しました。';
+      return;
+    }
+    if (!confirm(ym + ' の入力に忘れはありません。本番へ反映して「入力確定済」にチェックを入れます。よろしいですか？')) {
+      $('status').textContent = '確定を中止しました。';
+      return;
+    }
+    $('status').textContent = '本番へ反映して確定中…';
+    const header = {...currentHeader(), confirmed: true};
+    const data = await api({action: 'reflect', entries: rows, header});
+    $('status').textContent = data.ok
+      ? '検証OK。本番へ反映し、「入力確定済」にチェックを入れました。'
+      : '確定に失敗: ' + data.error;
+  } catch (e) {
+    $('status').textContent = '検証に失敗: ' + e.message;
+  } finally {
+    $('confirmBtn').disabled = false;
+  }
+};
+</script>
 <style>
-  body{font-family:sans-serif;margin:0;background:#f6f3ec;color:#333}
+  body{font-family:-apple-system,'Hiragino Sans',sans-serif;margin:0;background:#f6f3ec;color:#333;line-height:1.5}
   main{max-width:560px;margin:0 auto;padding:16px}
   h1{font-size:20px}
-  .card{background:#fff;border-radius:12px;padding:16px;margin:12px 0;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+  .card{background:#fff;border-radius:16px;padding:18px;margin:12px 0;box-shadow:0 2px 8px rgba(0,0,0,.07)}
   label{display:block;font-size:13px;margin:10px 0 4px;color:#666}
-  input,select,textarea{width:100%;box-sizing:border-box;padding:10px;border:1px solid #ccc;border-radius:8px;font-size:16px}
+  input,select,textarea{width:100%;box-sizing:border-box;padding:12px;border:1px solid #d8d2c4;border-radius:10px;font-size:16px;background:#fffdf8}input:focus,select:focus,textarea:focus{outline:2px solid #5b7a52;border-color:transparent}
   .row{display:flex;gap:8px}.row>div{flex:1}
-  button{background:#5b7a52;color:#fff;border:0;border-radius:8px;padding:12px 20px;font-size:16px;width:100%;margin-top:14px}
+  button{background:#5b7a52;color:#fff;border:0;border-radius:12px;padding:15px 20px;font-size:16px;font-weight:600;width:100%;margin-top:14px;min-height:52px}button:active{opacity:.85}
   button:disabled{background:#aaa}
   #status{margin-top:10px;font-size:14px;white-space:pre-wrap}
   table{width:100%;border-collapse:collapse;font-size:13px}
@@ -38,8 +84,23 @@
     <label>勤怠区分</label>
     <select id="category">
       <option value="">通常勤務</option>
-      <option>年次有給休暇</option><option>部分年次有給休暇</option>
-      <option>勤務免除</option><option>欠勤（事前連絡）</option>
+      <option>年次有給休暇</option>
+      <option>部分年次有給休暇</option>
+      <option>特別休暇</option>
+      <option>部分特別休暇</option>
+      <option>勤務免除</option>
+      <option>部分勤務免除</option>
+      <option>欠勤(事前連絡)</option>
+      <option>欠勤(事後報告)</option>
+      <option>部分欠勤(事前連絡)</option>
+      <option>部分欠勤(事後報告)</option>
+      <option>シフト休</option>
+      <option>振替出勤</option>
+      <option>振替休日</option>
+      <option>休日出勤</option>
+      <option>代休</option>
+      <option>休業</option>
+      <option>休業研修</option>
     </select>
     <div class="row">
       <div><label>作業開始時刻</label><input type="time" id="startTime" value="09:00"></div>
@@ -53,13 +114,28 @@
         <select id="commuterPass"><option value="true" selected>はい</option><option value="false">いいえ</option></select></div>
     </div>
     <label>備考</label><textarea id="note" rows="2"></textarea>
+    <h2 style="font-size:16px;margin:18px 0 0">現場所定（月ごと・本番反映時に書き込み）</h2>
+    <label>勤務形態</label>
+    <select id="hWorkType">
+      <option selected>定時制</option><option>フレックスタイム制</option><option>シフト制</option>
+    </select>
+    <div class="row">
+      <div><label>開始時刻</label><input type="time" id="hStartTime" value="09:00"></div>
+      <div><label>終了時刻</label><input type="time" id="hEndTime" value="18:00"></div>
+      <div><label>休憩時間</label><input type="time" id="hBreakTime" value="01:00"></div>
+    </div>
+    <label>現場名（プロジェクト名）</label><input id="hSiteName" value="インテグレーション業務">
+    <label>氏名</label><input id="hName" value="土屋匠">
     <button id="saveBtn">保存する</button>
     <button id="reflectBtn" style="background:#8a6d3b">本番の出勤簿へ反映する</button>
+    <button id="confirmBtn" style="background:#3b5b8a">入力完了・検証して確定する</button>
     <p style="font-size:13px"><a href="/oauth-callback.php?start=1">Googleドライブ連携（初回のみ・本番反映に必要）</a></p>
     <div id="status"></div>
   </div>
 
   <div class="card hidden" id="listCard">
+    <h2 style="font-size:16px;margin:0 0 8px">今月の集計</h2>
+    <div id="summary" style="font-size:14px;margin-bottom:12px"></div>
     <h2 style="font-size:16px;margin:0 0 8px">入力済み</h2>
     <table><thead><tr><th>日付</th><th>開始</th><th>終了</th><th>場所</th></tr></thead>
     <tbody id="rows"></tbody></table>
@@ -69,6 +145,18 @@
 let idToken = null;
 const $ = id => document.getElementById(id);
 $('date').value = new Date().toLocaleDateString('sv-SE');
+const headerIds = ['hWorkType','hStartTime','hEndTime','hBreakTime','hSiteName','hName'];
+try {
+  const saved = JSON.parse(localStorage.getItem('attendanceHeader') || '{}');
+  headerIds.forEach(id => { if (saved[id]) $(id).value = saved[id]; });
+} catch (e) {}
+function currentHeader() {
+  const h = {};
+  headerIds.forEach(id => h[id] = $(id).value);
+  try { localStorage.setItem('attendanceHeader', JSON.stringify(h)); } catch (e) {}
+  return {workType: h.hWorkType, startTime: h.hStartTime, endTime: h.hEndTime,
+          breakTime: h.hBreakTime, siteName: h.hSiteName, name: h.hName};
+}
 
 async function api(payload) {
   const t0 = performance.now();
@@ -86,7 +174,32 @@ async function refreshList() {
   if (!data.ok) { $('status').textContent = '一覧の取得に失敗: ' + data.error; return; }
   $('rows').innerHTML = data.rows.slice(-14).reverse().map(r =>
     `<tr><td>${r.date}</td><td>${r.startTime}</td><td>${r.endTime}</td><td>${r.workplace}</td></tr>`).join('');
+  const ym = new Date().toLocaleDateString('sv-SE').slice(0, 7);
+  const mins = t => { const [h, m] = (t || '0:0').split(':').map(Number); return h * 60 + m; };
+  let days = 0, sched = 0, actual = 0, over = 0;
+  data.rows.filter(r => r.date.startsWith(ym) && r.startTime && r.endTime).forEach(r => {
+    let work = mins(r.endTime) - mins(r.startTime) - mins(r.breakTime);
+    if (work < 0) work += 1440;
+    days++; actual += work; sched += Math.min(work, 480); over += Math.max(work - 480, 0);
+  });
+  const fmt = x => Math.floor(x / 60) + ':' + String(x % 60).padStart(2, '0');
+  const [yy, mm] = ym.split('-').map(Number);
+  let weekdays = 0;
+  for (let d = 1; d <= new Date(yy, mm, 0).getDate(); d++) {
+    const w = new Date(yy, mm - 1, d).getDay();
+    const yearEnd = (mm === 12 && d >= 29) || (mm === 1 && d <= 3);
+    if (w >= 1 && w <= 5 && !yearEnd) weekdays++;
+  }
+  $('summary').textContent = `${ym}：平日${weekdays}日／所定 ${fmt(weekdays * 480)}／実績 ${fmt(actual)}（${days}日入力済み）／残業 ${fmt(over)}`;
   $('listCard').classList.remove('hidden');
+  try {
+    const [py, pm] = ym.split('-').map(Number);
+    const prod = await api({action: 'production', year: py, month: pm});
+    if (prod.ok) {
+      const h = prod.header;
+      $('production').textContent = `本番（${prod.file}）：${h.confirmed ? '入力確定済 ✓' : '未確定'}／${h.siteName || '現場名未入力'}／本番入力 ${prod.rows.length}日`;
+    }
+  } catch (e) {}
 }
 
 function onLogin(resp) {
@@ -127,7 +240,7 @@ $('reflectBtn').onclick = async () => {
   try {
     const list = await api({action: 'list'});
     if (!list.ok) throw new Error(list.error);
-    const data = await api({action: 'reflect', entries: list.rows});
+    const data = await api({action: 'reflect', entries: list.rows, header: currentHeader()});
     $('status').textContent = data.ok
       ? '本番へ反映しました（' + data.results.map(r => r.file).join('、') + '）。バックアップも残してあります。'
       : '反映に失敗: ' + data.error;
@@ -135,6 +248,52 @@ $('reflectBtn').onclick = async () => {
     $('status').textContent = '反映に失敗: ' + e.message;
   }
   $('reflectBtn').disabled = false;
+};
+const HOLIDAYS_2026 = ['2026-01-01','2026-01-02','2026-01-12','2026-02-11','2026-02-23','2026-03-20','2026-04-29','2026-05-03','2026-05-04','2026-05-05','2026-05-06','2026-07-20','2026-08-11','2026-09-21','2026-09-22','2026-09-23','2026-10-12','2026-11-03','2026-11-23','2026-12-29','2026-12-30','2026-12-31'];
+$('confirmBtn').onclick = async () => {
+  $('confirmBtn').disabled = true;
+  $('status').textContent = '検証中…';
+  try {
+    const list = await api({action: 'list'});
+    if (!list.ok) throw new Error(list.error);
+    const ym = $('date').value.slice(0, 7);
+    const [yy, mm] = ym.split('-').map(Number);
+    const rows = list.rows.filter(r => r.date.startsWith(ym));
+    const byDate = Object.fromEntries(rows.map(r => [r.date, r]));
+    const missing = [], exceptions = [];
+    for (let d = 1; d <= new Date(yy, mm, 0).getDate(); d++) {
+      const date = `${ym}-${String(d).padStart(2, '0')}`;
+      const w = new Date(yy, mm - 1, d).getDay();
+      if (w === 0 || w === 6 || HOLIDAYS_2026.includes(date)) continue;
+      const r = byDate[date];
+      if (!r) missing.push(date);
+      else if (r.category) exceptions.push(`${date} ${r.category}`);
+      else if (!r.startTime || !r.endTime) missing.push(date + '（時刻なし）');
+    }
+    if (missing.length) {
+      $('status').textContent = '入力忘れがあります。確定しませんでした：\n' + missing.join('\n');
+      return;
+    }
+    if (exceptions.length &&
+        !confirm('勤怠区分の入力がある日があります。内容を確認してください：\n' + exceptions.join('\n') + '\n\n問題なければ確定します。')) {
+      $('status').textContent = '確定を中止しました。';
+      return;
+    }
+    if (!confirm(ym + ' の入力に忘れはありません。本番へ反映して「入力確定済」にチェックを入れます。よろしいですか？')) {
+      $('status').textContent = '確定を中止しました。';
+      return;
+    }
+    $('status').textContent = '本番へ反映して確定中…';
+    const header = {...currentHeader(), confirmed: true};
+    const data = await api({action: 'reflect', entries: rows, header});
+    $('status').textContent = data.ok
+      ? '検証OK。本番へ反映し、「入力確定済」にチェックを入れました。'
+      : '確定に失敗: ' + data.error;
+  } catch (e) {
+    $('status').textContent = '検証に失敗: ' + e.message;
+  } finally {
+    $('confirmBtn').disabled = false;
+  }
 };
 </script>
 </body>
